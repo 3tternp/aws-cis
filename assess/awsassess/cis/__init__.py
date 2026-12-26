@@ -70,6 +70,7 @@ def run(session, regions: list[str] | None = None, level: int = 2, on_progress=l
     from awsassess.cis import bedrock, identity, monitoring, network, storage  # noqa  (registers controls)
 
     ctx, identity_arn = connect(session, regions)
+    ctx.record = False
     results = []
     for item in sorted(CONTROLS, key=_order):
         if item.level > level:

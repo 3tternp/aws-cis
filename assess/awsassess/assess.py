@@ -2,10 +2,12 @@
 
 from __future__ import annotations
 
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 
-from awsassess import compute, data, iam, monitoring, services
+from awsassess import compute, data, evidence, extra, iam, monitoring, services
 from awsassess.core import Context
+from awsassess.impacts import IMPACT
 
 
 class AwsError(RuntimeError):
@@ -30,7 +32,7 @@ def connect(session, regions: list[str] | None = None) -> tuple[Context, str]:
     return ctx, identity.get("Arn", "")
 
 
-def run(session, regions: list[str] | None = None, on_progress=lambda message: None) -> dict:
+def run(session, regions: list[str] | None = None, on_progress=lambda message: None, workers: int = 6) -> dict:
     ctx, identity_arn = connect(session, regions)
     regions = ctx.regions
 
@@ -43,26 +45,37 @@ def run(session, regions: list[str] | None = None, on_progress=lambda message: N
     on_progress("Checking IAM ...")
     for check in (iam.users, iam.roles):
         guarded(check)
-    on_progress("Checking storage, logging and CDN ...")
-    for check in (data.buckets, monitoring.logging_checks, monitoring.distributions):
+    on_progress("Checking storage, logging, DNS and CDN ...")
+    for check in (data.buckets, monitoring.logging_checks, monitoring.distributions, extra.dns):
         guarded(check)
-    for region in regions:
+
+    def one_region(region: str) -> None:
         on_progress(f"Checking {region} ...")
         running = guarded(compute.servers, region) or 0
         functions = ctx.items("lambda", "list_functions", "Functions", region)
         databases = ctx.items("rds", "describe_db_instances", "DBInstances", region)
         for check in (compute.network, compute.clusters, compute.functions, compute.registries,
                       data.disks, data.databases, data.caches, monitoring.load_balancers,
-                      monitoring.account_settings, services.policies, services.stores):
+                      monitoring.account_settings, services.policies, services.stores, extra.firewalls):
             guarded(check, region)
         guarded(compute.vulnerabilities, region, running)
-        guarded(monitoring.threats, region, bool(running or functions or databases))
+        in_use = bool(running or functions or databases)
+        guarded(monitoring.threats, region, in_use)
+        if in_use:
+            guarded(extra.recording, region)
+
+    with ThreadPoolExecutor(max_workers=max(1, min(workers, len(regions)))) as pool:
+        list(pool.map(one_region, regions))
+    findings = ctx.sorted_findings()
+    evidence.attach(findings, ctx.calls)
+    for finding in findings:
+        finding.impact = IMPACT.get(finding.check, "")
 
     return {
         "account": ctx.account,
         "identity": identity_arn,
         "regions": regions,
         "generated": datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M UTC"),
-        "findings": ctx.sorted_findings(),
+        "findings": findings,
         "not_checked": ctx.not_checked,
     }

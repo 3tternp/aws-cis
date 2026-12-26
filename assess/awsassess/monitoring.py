@@ -68,10 +68,27 @@ def logging_checks(ctx: Context) -> None:
     if not active:
         ctx.add("cloudtrail-off", "High", "No multi-region CloudTrail is logging",
                 "Account activity can't be investigated.", "Create a multi-region trail.", "CloudTrail")
+    selectors = [ctx.call("cloudtrail", "get_event_selectors", t.get("HomeRegion", "us-east-1"),
+                          TrailName=t["TrailARN"]) for t in active]
+    if active and all(s is not None and not _records_reads(s) for s in selectors):
+        ctx.add("cloudtrail-reads", "Medium", "CloudTrail does not record read activity",
+                "Only changes are logged, so looking around the account leaves no record.",
+                "Record both read and write management events.", active[0]["Name"])
     for trail in active:
         if not trail.get("LogFileValidationEnabled"):
             ctx.add("cloudtrail-validation", "Low", "CloudTrail log validation is off",
                     "Changes to log files would not be detected.", "Enable log file validation.", trail["Name"])
+
+
+def _records_reads(selectors: dict) -> bool:
+    if any(s.get("IncludeManagementEvents") and s.get("ReadWriteType") in ("All", "ReadOnly")
+           for s in selectors.get("EventSelectors", [])):
+        return True
+    for selector in selectors.get("AdvancedEventSelectors", []):
+        fields = {f["Field"]: f.get("Equals") for f in selector.get("FieldSelectors", [])}
+        if fields.get("eventCategory") == ["Management"] and fields.get("readOnly") != ["false"]:
+            return True
+    return False
 
 
 def account_settings(ctx: Context, region: str) -> None:
@@ -112,6 +129,12 @@ def distributions(ctx: Context) -> None:
     while pending:
         for dist in pending.get("Items", []):
             name = (dist.get("Aliases", {}).get("Items") or [dist.get("DomainName", dist["Id"])])[0]
+            logging_config = ctx.call("cloudfront", "get_distribution_config", Id=dist["Id"])
+            config = (logging_config or {}).get("DistributionConfig")
+            if config is not None and not config.get("Logging", {}).get("Enabled"):
+                ctx.add("cloudfront-logs", "Low", "CDN distributions without standard access logging",
+                        "Requests may not be recorded (CloudWatch log delivery is not checked).",
+                        "Enable access logging.", name)
             if not dist.get("WebACLId"):
                 ctx.add("cloudfront-waf", "Low", "CDN distributions without a web application firewall",
                         "Common web attacks are not filtered at the edge.", "Attach a web ACL.", name)
