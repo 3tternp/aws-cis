@@ -207,24 +207,25 @@ def pattern_matches(pattern: str, required: tuple[str, ...]) -> bool:
     return all(re.sub(r"""[\s"'()]""", "", term) in text for term in required)
 
 
-def alerting(ctx: Context, required: tuple[str, ...]):
+def alerting(ctx: Context, required: tuple[str, ...], there: Context | None = None):
     """A metric filter on a trail's log group, with an alarm that notifies a subscribed SNS topic."""
+    there = there or ctx  # filters and alarms live with the log group
     for trail in _active_trails(ctx):
         group = trail.get("CloudWatchLogsLogGroupArn", "")
-        if not group:
+        if not group or (there is not ctx and group.split(":")[4] != there.account):
             continue
         region, name = group.split(":")[3], group.split(":")[6]
-        for item in ctx.list("logs", "describe_metric_filters", "metricFilters", region, logGroupName=name):
+        for item in there.list("logs", "describe_metric_filters", "metricFilters", region, logGroupName=name):
             if not pattern_matches(item.get("filterPattern", ""), required):
                 continue
             for metric in item.get("metricTransformations", []):
-                got = ctx.get("cloudwatch", "describe_alarms_for_metric", region,
+                got = there.get("cloudwatch", "describe_alarms_for_metric", region,
                               MetricName=metric["metricName"], Namespace=metric["metricNamespace"])
                 for alarm in (got or {}).get("MetricAlarms", []):
                     for topic in alarm.get("AlarmActions", []) if alarm.get("ActionsEnabled", True) else []:
                         if not topic.startswith("arn:aws:sns:"):
                             continue
-                        subs = ctx.list("sns", "list_subscriptions_by_topic", "Subscriptions",
+                        subs = there.list("sns", "list_subscriptions_by_topic", "Subscriptions",
                                         topic.split(":")[3], TopicArn=topic)
                         if any(s.get("SubscriptionArn", "").startswith("arn:") for s in subs):
                             return True
@@ -238,11 +239,26 @@ def _log_accounts_elsewhere(ctx: Context) -> list[str]:
     return sorted(found - {ctx.account})
 
 
+def _monitored_there(ctx: Context, required: tuple[str, ...]):
+    there, before = ctx.logs, ctx.logs.failures
+    found = alerting(ctx, required, there)
+    if there.failures > before:  # an unanswered call must not read as PASS or FAIL
+        for note in there.not_checked:
+            ctx.skip("logging account", None, note)
+        ctx.failures += 1
+    if found:
+        return "PASS", f"A filter and alarm with a subscriber exist in logging account {there.account}."
+    return "FAIL", (f"No matching metric filter with an alarm and subscriber in logging account {there.account}. "
+                    "Monitoring done in another tool is not visible here.")
+
+
 def _monitored(ctx: Context, required: tuple[str, ...]):
     elsewhere = _log_accounts_elsewhere(ctx)
+    if ctx.logs is not None and ctx.logs.account in elsewhere:
+        return _monitored_there(ctx, required)
     if elsewhere:  # filters and alarms live with the log group, which can't be read from here
         return "MANUAL", (f"CloudTrail logs go to account {', '.join(elsewhere)}; "
-                          "check the metric filter and alarm there.")
+                          "give its sign-in as the logging account, or check there.")
     if alerting(ctx, required):
         return "PASS", "A filter and alarm with a subscriber exist."
     return "FAIL", ("No matching metric filter with an alarm and subscriber on a multi-region trail that "

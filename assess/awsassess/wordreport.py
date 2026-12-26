@@ -40,10 +40,13 @@ DEFAULTS = {
     "version": "0.1 (Draft)",
     "logo": "",
     "finding_prefix": "AWS",
+    "environment": "",
+    "data_held": "",
 }
 _COLOURS = {"Critical": "C00000", "High": "FF0000", "Medium": "FFC000", "Low": "70AD47"}
 # how much work a fix usually is; anything not listed is QUICK
-_PLANNED = {"vuln-server", "vuln-image", "rds-encryption", "rds-tls", "rds-backup", "engine-eol", "cache-encryption",
+_PLANNED = {"patch-missing", "patch-unknown", "image-packages", "image-secrets", "k8s-privileged", "k8s-secrets",
+            "k8s-no-netpol", "ecs-privileged", "ecs-secrets", "active-headers", "vuln-server", "vuln-image", "rds-encryption", "rds-tls", "rds-backup", "engine-eol", "cache-encryption",
             "eks-secrets", "eks-access", "lambda-runtime", "lambda-secrets", "cloudtrail-reads", "alb-tls",
             "cloudfront-waf", "alb-waf", "redshift-encryption", "opensearch-encryption", "testing-domain",
             "iam-external-passrole", "policy-public"}
@@ -158,6 +161,11 @@ def _field(paragraph, instruction: str, shown: str) -> None:
             run.text = text
 
 
+def _method(result: dict) -> str:
+    text = "Read-only AWS API calls, AWS Inspector, Systems Manager and GuardDuty results"
+    return text + (", authorised network and web testing" if result.get("active") else "")
+
+
 def skeleton(info: dict, result: dict) -> Document:
     document = Document()
     document.styles["Normal"].font.size = Pt(10.5)
@@ -194,7 +202,7 @@ def skeleton(info: dict, result: dict) -> Document:
     document.add_paragraph(f"{info['assessor']} assessed AWS account {result['account']} of {info['client']}.")
     document.add_heading("Scope", 2)
     _table(document, [["Target", "Method"], [f"AWS account {result['account']}, {len(result['regions'])} region(s)",
-                                             "Read-only AWS API calls, AWS Inspector and GuardDuty results"]])
+                                             _method(result)]])
     document.add_heading("Security Audit Summary", 2)
     document.add_paragraph("@@SUMMARY@@")
     _page_break(document)
@@ -231,16 +239,19 @@ def skeleton(info: dict, result: dict) -> Document:
 
     document.add_heading("Appendix A - Method, Limits and Disclaimer", 1)
     for line in (
-        "All activity was read-only AWS API access. Nothing was exploited or port scanned, and applications and "
-        "the inside of containers or clusters were not tested.",
+        result.get("scope", "All activity was read-only."),
         "The assessment reflects the account at the time it was run. It cannot find every weakness, and new ones "
         "appear after the date of this report.",
-        "Proof of concept pictures show the AWS CLI equivalent of each call and an excerpt of the response the "
-        "tool received. Values that could be secrets are hidden.",
+        "Proof of concept pictures show the command for each check, or its equivalent, and an excerpt of what "
+        "the tool received. Values that could be secrets are hidden.",
         "This report describes live weaknesses. Share it only with people who need it."):
         document.add_paragraph(line)
     document.add_heading("Appendix B - Items Not Checked", 1)
     document.add_paragraph("@@NOTCHECKED@@")
+    if result.get("excluded"):
+        document.add_heading("Excluded After Review", 2)
+        for item in result["excluded"]:
+            document.add_paragraph(f"{item['title']} ({item['severity']}): {item['reason']}", style="List Bullet")
     document.add_heading("Appendix C - CIS AWS Foundations Benchmark Failed Recommendations", 1)
     document.add_paragraph("@@CIS@@")
     _table(document, [["CIS ID", "Requirement", "Failing"], ["id", "title", "n"]])
@@ -373,7 +384,7 @@ def _block(body: _Body) -> tuple[list, dict]:
     return old, parts
 
 
-def _summary(findings: list, counts: dict, cis: dict | None) -> list[str]:
+def _summary(findings: list, counts: dict, cis: dict | None, scope: str) -> list[str]:
     lines = [f"The assessment records {len(findings)} findings: " + ", ".join(
         f"{counts[s]} rated {s}" for s in SEVERITIES) + "."]
     top = [f"{f['id']} {f['title']}" for f in findings if f["severity"] in ("Critical", "High")][:6]
@@ -384,7 +395,7 @@ def _summary(findings: list, counts: dict, cis: dict | None) -> list[str]:
         lines.append(f"{cis['benchmark']}: of {len(cis['results'])} recommendations, {tally['PASS']} passed, "
                      f"{tally['FAIL']} failed, {tally['MANUAL']} need manual verification, {tally['ERROR']} could "
                      f"not be checked and {tally['NA']} did not apply.")
-    lines.append("All activity was read-only. No exploitation, port scanning or web application testing was done.")
+    lines.append(scope)
     return lines
 
 
@@ -505,8 +516,8 @@ def write(result: dict, path: Path, info: dict, cis: dict | None = None, templat
         new += label("Recommendation") + [_copy(parts["bullet"], finding["recommendation"])]
         new += label("Proof of Concept")
         if finding["proof"]:
-            new.append(_copy(parts["body"], "AWS CLI equivalent of each read-only call, with the response received:"))
-            title = f"AWS account {result['account']} - read-only output, {result['generated'][:10]}"
+            new.append(_copy(parts["body"], "The command for each check, or its equivalent, with the response received:"))
+            title = f"AWS account {result['account']} - tool output, {result['generated'][:10]}"
             new += [body.picture(parts["picture"], p) for p in terminal(finding["proof"], title)]
         else:
             new.append(_copy(parts["body"], "No single API response shows this; see the affected resources."))
@@ -536,7 +547,7 @@ def write(result: dict, path: Path, info: dict, cis: dict | None = None, templat
         _rows(cis_table, [([r["id"], r["title"], str(len(r["detail"].split("; ")))], -1, "") for r in failed]
               or [(["-", "No CIS run in this report" if not cis else "No recommendation failed", "-"], -1, "")])
 
-    lines = _summary(findings, counts, cis)
+    lines = _summary(findings, counts, cis, result.get("scope", ""))
     if template:
         _template_summary(body, lines)
         # the template's own wording about an earlier engagement must not survive
@@ -548,7 +559,7 @@ def write(result: dict, path: Path, info: dict, cis: dict | None = None, templat
         scope = body.table("Target", "Name")
         if scope is not None:
             _rows(scope, [([f"{device}, {len(result['regions'])} region(s)",
-                            "Read-only AWS API calls, AWS Inspector and GuardDuty results"], -1, "")])
+                            _method(result)], -1, "")])
     _replace_marker(body, "@@SUMMARY@@", lines)
     _replace_marker(body, "@@CONCLUSION@@", [conclusion])
     notes = list(result["not_checked"]) + [n for n in (cis or {}).get("not_checked", [])

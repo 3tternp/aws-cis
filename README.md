@@ -2,28 +2,77 @@
 
 **Vulnerability assessment and configuration review for AWS, from one command, with proof of concept for each finding.**
 
-🔒 Read-only &nbsp;·&nbsp; 📋 CIS AWS Foundations Benchmark v7.0.0 &nbsp;·&nbsp; 📄 Word, HTML and JSON reports &nbsp;·&nbsp; 🐧 🍎 🪟 Linux, macOS, Windows
+🔒 Read-only by default &nbsp;·&nbsp; 🖥️ Web interface &nbsp;·&nbsp; 📋 CIS AWS Foundations Benchmark v7.0.0 &nbsp;·&nbsp; 📄 Word, HTML and JSON reports &nbsp;·&nbsp; 🐧 🍎 🪟 Linux, macOS, Windows
 
 > ⚠️ Only assess accounts you are authorised to test. This is not a CIS-certified tool.
 
 ## 📚 Contents
 
-[🚀 Quick start](#-quick-start) · [🔑 Access](#-access) · [🧭 Modes](#-modes) · [⚙️ Options](#️-options) ·
+[🖥️ Interface](#️-web-interface) · [🚀 Command line](#-command-line) · [🔬 Deeper testing](#-deeper-testing) · [🔑 Access](#-access) · [🧭 Modes](#-modes) · [⚙️ Options](#️-options) ·
 [🔍 Checks](#-what-it-checks) · [📄 Report](#-the-formal-report) · [🚦 Results](#-reading-the-results) ·
 [🚧 Limits](#-limits) · [🧪 Development](#-development) · [📝 Changelog](CHANGELOG.md)
 
-## 🚀 Quick start
+## 🖥️ Web interface
 
 Needs 🐍 Python 3.9 or newer. The first run installs the packages into `assess/.venv`.
 
 ```bash
 git clone https://github.com/3tternp/aws-cis
 cd aws-cis
+./gui.sh            # 🐧 Linux and 🍎 macOS
+.\gui.ps1           # 🪟 Windows PowerShell
+```
+
+Your browser opens on four steps:
+
+1. 🔑 **Set up**: sign-in, regions and which tests to run.
+2. ⏳ **Run**: progress.
+3. 📝 **Review**: edit wording and ratings, leave findings out with a reason, attest CIS controls you verified.
+4. 📄 **Report**: names, your Word template, an optional password, then download.
+
+It listens on this computer only and needs the token in the printed address. Access keys stay in memory.
+Reports go to `~/aws-cis-reports`.
+
+## 🚀 Command line
+
+```bash
 ./assess.sh --profile client        # 🐧 Linux and 🍎 macOS
 .\assess.ps1 --profile client       # 🪟 Windows PowerShell
 ```
 
 A run takes several minutes, longer for accounts with many resources.
+
+## 🔬 Deeper testing
+
+All optional, and off unless you ask.
+
+| Option | What it does |
+|---|---|
+| 📡 `--active --authorised-by "ticket 42"` | TCP ports, unauthenticated services, TLS, certificates, headers, exposed files and public bucket listing |
+| 📦 `--inside` | ECS task definitions, EKS pods, cluster-admin bindings and network policies; scans running images if [Trivy](https://trivy.dev) is installed |
+| 📜 `--logging-profile NAME` or `--logging-role ARN` | Checks CIS 5.1 to 5.15 in the account that holds the CloudTrail log group |
+| ✍️ `--attest FILE.json` | Passes CIS controls you verified yourself, e.g. SIEM alerting; the report says they were attested |
+| 📝 `--review FILE.json` | Reuses review decisions on the command line |
+| 🔐 `--encrypt` | Puts the reports in an AES-256 zip and removes the readable copies |
+
+**📡 Active testing sends traffic to live systems.** Get written permission first. Targets come only from the
+account's own inventory (public instance addresses, internet-facing load balancers, public databases,
+CloudFront, buckets), private and metadata addresses are refused, no passwords are tried and nothing is
+exploited or changed. Response bodies are not kept.
+
+**📦 Inside clusters** the identity needs an EKS access entry (`AmazonEKSAdminViewPolicy` covers the checks)
+and this computer must be able to reach the cluster API. A cluster it cannot read is listed as not checked.
+
+```json
+{ "5.1": { "by": "A. Person", "evidence": "SIEM rule 'Unauthorized API calls', tested 2 May" } }
+```
+
+A review file is keyed by check and rating, as they appear in the JSON report:
+
+```json
+{ "ecr-mutable:Low": { "include": false, "reason": "accepted by the client" },
+  "sg-admin:High": { "severity": "Critical", "title": "SSH open to the internet" } }
+```
 
 ## 🔑 Access
 
@@ -36,8 +85,9 @@ anything refused is listed in the report under **Not checked**.
 | 🌐 Standard chain (environment, SSO, instance role) | none |
 | ⌨️ Type the keys (secret is hidden) | `--prompt` |
 
-Keys are never taken on the command line. The tool only lists and describes; the one thing it asks AWS to
-make is the IAM credential report.
+Keys are never taken on the command line. Without the options above, the tool only lists and describes; the
+one thing it asks AWS to make is the IAM credential report. `--inside` also asks for a registry token when
+Trivy is installed, and `--logging-role` assumes the role you name.
 
 ## 🧭 Modes
 
@@ -64,7 +114,7 @@ make is the IAM credential report.
 |---|---|---|
 | 👥 | Identity | CI roles open to any repository, outside accounts with admin, `iam:PassRole`, MFA, old keys |
 | 🌐 | Exposure | Open security groups, public S3, AMIs, snapshots, databases, resource policies |
-| 🩹 | Vulnerabilities | AWS Inspector findings with known exploits and fixes, unscanned resource types, IMDSv1 |
+| 🩹 | Vulnerabilities | AWS Inspector findings, Patch Manager gaps, servers with unknown patch level, image scans, IMDSv1 |
 | 🚨 | Threats | GuardDuty findings, lookups of attack testing domains, detection switched off |
 | 🗄️ | Data | Encryption, TLS enforcement, backups, deletion protection, engines past support |
 | ☸️ | Containers and functions | EKS endpoint, logs and access; Lambda runtimes and secrets; mutable ECR tags |
@@ -74,9 +124,10 @@ make is the IAM credential report.
 
 ## 📄 The formal report
 
-`./assess.sh` writes `aws-report-formal.docx`: cover, document control, executive summary, risk chart,
+The interface and `./assess.sh` write `aws-report-formal.docx`: cover, document control, executive summary, risk chart,
 findings table, one section per finding (rating, affected resources, impact, recommendation,
-**proof of concept**), conclusion, disclaimers, items not checked and failed CIS recommendations.
+**proof of concept**), conclusion, disclaimers, items not checked, items excluded after review and failed CIS
+recommendations.
 
 📸 **Proof of concept** is a terminal-style picture of the AWS CLI equivalent of the call and an excerpt of
 the response the tool received. Values that look like secrets (environment variable values, passwords,
@@ -85,7 +136,8 @@ user data) are hidden before anything is kept. Review the pictures before you se
 ### 🏢 Your names
 
 Copy [`assess/engagement.example.json`](assess/engagement.example.json), fill it in, and pass it with
-`--engagement`. An optional `"logo"` is the path of a picture for the cover.
+`--engagement`. An optional `"logo"` is the path of a picture for the cover. `"environment"` and
+`"data_held"` add a sentence about the client to the impact of High and Critical findings.
 
 ### 🎨 Your template
 
@@ -119,12 +171,16 @@ letter, dates and names, stays as written in your template, so check it before s
 
 ## 🚧 Limits
 
-- 🙅 No exploitation, port scanning, web application testing or looking inside containers and clusters.
-- 🩹 Missing patches are reported only where AWS Inspector is enabled.
-- 📡 CIS 5.1 to 5.15 look for CloudWatch metric filters and alarms. They are MANUAL when the logs go to
-  another account, and alerting done in a SIEM is not seen.
-- 🧠 Ratings and wording are generic. Read every finding and adjust it to the client before issuing a report.
-- 🔐 Reports describe live weaknesses. Never commit or share them openly.
+- 🙅 **No exploitation.** Testing shows that something is exposed, not how far an attacker could get. It does
+  not replace a penetration test: no logins, injection, fuzzing or business logic testing.
+- 📡 **Active testing** checks a fixed list of common ports from where you run it. Addresses that are not in
+  the lists above (API Gateway, Lambda URLs, Global Accelerator, IPv6) are not probed.
+- 🩹 **Patches** need AWS Inspector, Systems Manager or, for images, Trivy. A server with none is reported as
+  unknown, not clean. Lambda package contents need Inspector.
+- 📜 **Alerting outside CloudWatch** (a SIEM) cannot be detected; attest it with evidence.
+- 🧠 **Wording is templated.** The client context and the review step adapt it; the judgement is yours.
+- 🔐 **Reports describe live weaknesses.** Files are readable by you only (on Linux and macOS) and can be
+  encrypted, but who you send them to is up to you. Never commit them.
 
 ## 🧪 Development
 

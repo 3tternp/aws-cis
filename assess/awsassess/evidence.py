@@ -16,7 +16,7 @@ import shlex
 
 _HIDDEN = "<hidden>"
 _SECRET_KEY = re.compile(r"(password|secret(?!.*(arn|id|name|list)$)|^sessiontoken$|^userdata$|privatekey|"
-                         r"secretaccesskey|^authorizationdata$|^headervalue$)", re.I)
+                         r"secretaccesskey|^authorizationdata$|^headervalue$|^authorizationtoken$)", re.I)
 # policy settings that only describe passwords
 _SAFE_KEYS = {"passwordpolicy", "passwordreuseprevention", "minimumpasswordlength", "requireuppercasecharacters"}
 _MAX_LINES = 40
@@ -85,6 +85,8 @@ _sources("inspector2", "batch_get_account_status", "inspector-off", "inspector-c
 _sources("guardduty", "list_detectors", "guardduty-off")
 _sources("guardduty", "get_detector", "guardduty-protection")
 _sources("guardduty", "get_findings", "testing-domain", "guardduty-findings")
+_sources("ssm", "describe_instance_patch_states", "patch-missing")
+_sources("ssm", "describe_instance_information", "patch-unknown")
 _sources("s3control", "get_public_access_block", "s3-account-block")
 _sources("s3", "get_bucket_policy_status", "s3-public")
 _sources("s3", "get_bucket_acl", "s3-public")
@@ -128,6 +130,9 @@ def redact(value, key: str = ""):
             return {k: _HIDDEN for k in value}
         return {k: redact(v, k) for k, v in value.items() if k != "ResponseMetadata"}
     if isinstance(value, list):
+        if low == "environment":  # ECS style: [{"name": ..., "value": ...}]
+            return [{**v, "value": _HIDDEN} if isinstance(v, dict) and "value" in v else redact(v, key)
+                    for v in value]
         return [redact(v, key) for v in value]
     if isinstance(value, bytes):
         return value.decode("utf-8", "replace")
@@ -322,4 +327,5 @@ def attach(findings: list, calls: list, per_finding: int = 3) -> None:
                 seen[found] = True
             if len(seen) == per_finding:
                 break
-        finding.proof = [{"command": c, "output": o} for c, o in seen]
+        if not finding.proof:  # some checks record their own
+            finding.proof = [{"command": c, "output": o} for c, o in seen]

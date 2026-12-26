@@ -1,3 +1,5 @@
 cis_aws_*_report_*
 aws-report*
 engagement.json
+aws-cis-reports/
+*-reports.zip

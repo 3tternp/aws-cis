@@ -7,5 +7,7 @@
   "approver": "Name, title",
   "classification": "Confidential",
   "version": "0.1 (Draft)",
-  "finding_prefix": "AWS"
+  "finding_prefix": "AWS",
+  "environment": "production",
+  "data_held": "customer personal data"
 }
