@@ -1,7 +1,8 @@
 # AWS security assessment
 
 A read-only review of an AWS account with HTML, Word and JSON reports. It
-complements the CIS benchmark scripts in the parent folder. Only test accounts
+also holds the CIS AWS Foundations Benchmark checks that the scripts in the parent
+folder run (`python -m awsassess --cis`; see the [main README](../README.md)). Only test accounts
 you are authorised to assess.
 
 ```bash
@@ -24,10 +25,12 @@ reports describe the account's weaknesses, so don't commit or share them openly.
 - AWS Inspector and GuardDuty results, including lookups of attack testing domains
 - S3, EBS and AMI exposure; RDS and ElastiCache encryption and end of support
 - EKS, Lambda and ECR settings; CloudTrail, load balancers and CloudFront
+- SQS, SNS, KMS, Secrets Manager, Lambda and ECR policies open to anyone
+- Redshift and OpenSearch exposure and encryption; DynamoDB point-in-time recovery
 
 ## Limits
 
-It is not a full CIS benchmark, has no network or web application testing, and
+The default run is not a CIS benchmark (use `--cis`). It has no network or web application testing, and
 reports missing patches only where AWS Inspector is enabled. Read the report's
 **Not checked** section: a call that fails (usually a missing permission) is
 listed there.

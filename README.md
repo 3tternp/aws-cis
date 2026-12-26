@@ -1,81 +1,63 @@
 # aws-cis
-This repository contains a Bash script (cis_aws.sh) designed to automate compliance checks against the CIS AWS Foundations Benchmark v5.0.0. The script verifies AWS configurations using read-only permissions, generates detailed reports in JSON and HTML formats, and provides remediation steps for non-compliant resources. Manual checks are listed for review where automation is not possible due to permission or console-based requirements.
 
-# Features
-```
-Automated Checks: Covers CIS controls that can be verified with read-only permissions (e.g., IAM, S3, RDS, CloudTrail, EBS, etc.).
+Read-only security checks for an AWS account you are authorised to assess, with HTML, Word and JSON reports.
 
-Manual Checks: Lists controls requiring manual verification (e.g., root MFA, CloudWatch monitoring) with remediation guidance.
+- **CIS checker** (`cis_aws.sh`, `cis_aws.ps1`): the CIS AWS Foundations Benchmark **v7.0.0**
+- **[Security assessment](assess/)**: a wider review (IAM trust, exposure, patching, threat findings, data stores)
 
-Dependencies: Automatically installs aws-cli and jq for Linux/macOS environments.
+This is not a CIS-certified tool.
 
-Reports: Generates a JSON file for raw data and an HTML file with a formatted table including issue name, risk rating (Critical, High, Medium), status (Pass/Fail), details, and remediation steps.
+## Requirements
 
-Risk Ratings: Assigned based on CIS Level 1 (High), Level 2 (Medium), or critical impact (e.g., root account issues).
-```
-# Prerequisites
-```
-AWS Account: An IAM user with read-only permissions (recommended: SecurityAudit policy).
+- Python 3.9 or newer. The first run installs the packages into `assess/.venv`; nothing is installed system-wide.
+- AWS credentials for an identity with the AWS managed `SecurityAudit` policy. Some calls may also need
+  `ReadOnlyAccess`; anything that is refused is listed in the report under **Not checked**.
 
-Operating System: Linux (e.g., Ubuntu) or macOS. Windows users can use WSL (Windows Subsystem for Linux).
-```
-# Dependencies:
-```
-curl, unzip (for installing aws-cli on Linux).
-apt-get (Linux) or brew (macOS) for package management.
-```
-Internet access to download dependencies.
+## Usage
 
-AWS Credentials: AWS Access Key ID and Secret Access Key for the IAM user.
-
-# Installation
-
-Clone the Repository:
-```
+```bash
 git clone https://github.com/3tternp/aws-cis
 cd aws-cis
-Make the Script Executable:
-chmod +x cis_aws.sh
-```
-# Usage
-```
-./cis_aws.sh
- or
-.\cis_aws.ps1
-
-Provide Inputs:
-
-AWS Access Key ID: Enter the IAM user's access key.
-
-AWS Secret Access Key: Enter the corresponding secret key.
-
-AWS Region: Enter the AWS region (e.g., us-east-1). Press Enter for default (us-east-1).
+./cis_aws.sh --profile client        # Linux and macOS
+.\cis_aws.ps1 --profile client       # Windows PowerShell
 ```
 
-# Review Output:
-```
-The script installs dependencies (aws-cli, jq) if not present.
-It performs automated checks and lists manual checks for review.
-```
-# Results are saved to:
-```
-JSON: cis_aws_benchmark_5.0.0_report_YYYYMMDD_HHMMSS.json
+Without `--profile`, the standard AWS credential chain is used (environment variables, SSO, instance role).
+To type access keys instead, use `--prompt`; the secret is not shown.
 
-HTML: cis_aws_benchmark_5.0.0_report_YYYYMMDD_HHMMSS.html
-```
+| Option | Meaning |
+|---|---|
+| `--region NAME` | Check only this region; repeatable. Default: every enabled region |
+| `--level 1` | Only Level 1 controls. Default: all |
+| `--out FILE.html` | Report path; `.json` and `.docx` are written beside it |
 
+Reports are named `cis_aws_7.0.0_report_YYYYMMDD_HHMMSS.*`. They describe the account's weaknesses, so don't
+commit or share them openly.
 
-# Limitations:
-```
-Some controls (e.g., 2.2.4, 3.4) are not included due to read-only constraints or incomplete benchmark details.
+## Reading the results
 
-Designed for Linux/macOS. Windows users should use WSL or modify the dependency installation logic.
+| Status | Meaning |
+|---|---|
+| PASS | The check ran and found no problem |
+| FAIL | A problem was found |
+| MANUAL | A person has to decide; the detail says what to look at |
+| ERROR | A call failed, so nothing is concluded. See **Not checked** |
+| NA | Nothing in the account that the control applies to |
 
-Dependencies: Automatically installs aws-cli and jq. Ensure curl, unzip, and package managers (apt-get or brew) are available.
+Exit code: 0 no FAIL or ERROR, 1 at least one FAIL, 2 some controls could not be checked, 3 it could not start.
+MANUAL controls don't affect the exit code.
 
-Error Handling: The script exits if AWS CLI commands fail (e.g., invalid credentials). Verify IAM permissions before running.
-```
+## Coverage and limits
 
-# AWS security assessment
+All recommendations in sections 2 to 7 of v7.0.0 are listed (organizations, identity, storage, logging,
+monitoring, networking, Amazon Bedrock). Many are checked automatically; the rest are reported as MANUAL.
 
-For a wider read-only review of an account (IAM trust, exposure, patching, threat findings, data stores), with Word reports, see [assess/](assess/).
+- Monitoring controls (5.1 to 5.15) look for CloudWatch metric filters and alarms. The filter match looks for
+  the key terms of each pattern, not the exact expression. Alerting done in a SIEM is not seen.
+- 2.21 looks at S3, SQS, SNS, KMS, Secrets Manager, Lambda and ECR policies only.
+- Control numbers changed between benchmark versions, so don't compare IDs with v5.0.0 reports.
+
+## Changes from the v5.0.0 scripts
+
+The two scripts now run the same Python code, so Linux, macOS and Windows give the same results. They no longer
+install the AWS CLI or `jq`, or use `sudo` or Chocolatey.

@@ -4,24 +4,15 @@ from __future__ import annotations
 
 import csv
 import io
-import json
 import time
 from datetime import datetime, timezone
-from urllib.parse import unquote
 
 from awsassess.core import Context
+from awsassess.policy import as_list, document
 
 _ADMIN = "arn:aws:iam::aws:policy/AdministratorAccess"
 _READ_ALL = "arn:aws:iam::aws:policy/ReadOnlyAccess"
 _MAX_KEY_AGE = 90
-
-
-def _list(value) -> list:
-    return value if isinstance(value, list) else [] if value is None else [value]
-
-
-def _document(value) -> dict:
-    return json.loads(unquote(value)) if isinstance(value, str) else value or {}
 
 
 def _age_days(stamp: str) -> int | None:
@@ -88,15 +79,15 @@ def roles(ctx: Context) -> None:
 def _trust(ctx: Context, role: dict) -> None:
     name = role["RoleName"]
     external, anyone, open_oidc, no_external_id = [], False, [], False
-    for statement in _list(_document(role.get("AssumeRolePolicyDocument")).get("Statement")):
+    for statement in as_list(document(role.get("AssumeRolePolicyDocument")).get("Statement")):
         if statement.get("Effect") != "Allow":
             continue
         principal = statement.get("Principal", {})
         conditions = statement.get("Condition") or {}
-        keys = {k.lower(): _list(v) for block in conditions.values() for k, v in block.items()}
+        keys = {k.lower(): as_list(v) for block in conditions.values() for k, v in block.items()}
         if principal == "*":
             principal = {"AWS": "*"}
-        for arn in _list(principal.get("AWS")):
+        for arn in as_list(principal.get("AWS")):
             if arn == "*":
                 anyone = anyone or not conditions
             else:
@@ -105,7 +96,7 @@ def _trust(ctx: Context, role: dict) -> None:
                     external.append(arn)
                     if (arn.endswith(":root") or arn.isdigit()) and "sts:externalid" not in keys:
                         no_external_id = True
-        for provider in _list(principal.get("Federated")):
+        for provider in as_list(principal.get("Federated")):
             # any public CI provider: without a subject condition, every tenant of it can assume the role
             host = provider.split("oidc-provider/", 1)[-1]
             if host in ("token.actions.githubusercontent.com", "gitlab.com", "app.terraform.io"):
@@ -142,10 +133,10 @@ def _trust(ctx: Context, role: dict) -> None:
 
     for policy in ctx.items("iam", "list_role_policies", "PolicyNames", RoleName=name) or []:
         response = ctx.call("iam", "get_role_policy", RoleName=name, PolicyName=policy)
-        for statement in _list(_document((response or {}).get("PolicyDocument")).get("Statement")):
-            actions = {a.lower() for a in _list(statement.get("Action"))}
+        for statement in as_list(document((response or {}).get("PolicyDocument")).get("Statement")):
+            actions = {a.lower() for a in as_list(statement.get("Action"))}
             if (statement.get("Effect") == "Allow" and actions & {"iam:passrole", "iam:*", "*"}
-                    and "*" in _list(statement.get("Resource")) and not statement.get("Condition")):
+                    and "*" in as_list(statement.get("Resource")) and not statement.get("Condition")):
                 ctx.add("iam-external-passrole", "High", "Externally assumed role can pass any role",
                         "With iam:PassRole on all resources, the caller may be able to gain a stronger role.",
                         "Limit iam:PassRole to named roles and set iam:PassedToService.", name, f"{who}; {policy}")
