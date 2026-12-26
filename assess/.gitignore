@@ -1,0 +1,8 @@
+__pycache__/
+*.pyc
+.venv/
+# reports hold account details
+*report*.html
+*report*.json
+*report*.docx
+!awsassess/*.j2

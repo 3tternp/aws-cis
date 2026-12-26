@@ -75,3 +75,7 @@ Dependencies: Automatically installs aws-cli and jq. Ensure curl, unzip, and pac
 
 Error Handling: The script exits if AWS CLI commands fail (e.g., invalid credentials). Verify IAM permissions before running.
 ```
+
+# AWS security assessment
+
+For a wider read-only review of an account (IAM trust, exposure, patching, threat findings, data stores), with Word reports, see [assess/](assess/).
