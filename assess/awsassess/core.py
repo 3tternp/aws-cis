@@ -6,7 +6,12 @@ missing permission shows up as "not checked" and never as a clean result.
 
 from __future__ import annotations
 
+import threading
 from dataclasses import dataclass, field
+
+from awsassess.evidence import redact
+
+_CLIENTS = threading.RLock()  # creating clients from one session is not thread-safe
 
 SEVERITIES = ("Critical", "High", "Medium", "Low")
 
@@ -19,6 +24,8 @@ class Finding:
     description: str
     recommendation: str
     resources: list[dict] = field(default_factory=list)
+    proof: list[dict] = field(default_factory=list)
+    impact: str = ""
 
 
 class Context:
@@ -31,18 +38,28 @@ class Context:
         self.regions: list[str] = []
         self._clients: dict = {}
         self._cache: dict = {}
+        self.calls: list[tuple] = []  # (service, operation, region, parameters, redacted response)
+        self._lock = threading.RLock()
+        self.record = True  # the CIS run needs no evidence
 
     def client(self, service: str, region: str | None = None):
         key = (service, region)
-        if key not in self._clients:
-            self._clients[key] = self.session.client(service, region_name=region)
-        return self._clients[key]
+        with _CLIENTS:
+            if key not in self._clients:
+                self._clients[key] = self.session.client(service, region_name=region)
+            return self._clients[key]
+
+    def _record(self, service: str, operation: str, region: str | None, params: dict, response) -> None:
+        if self.record:
+            self.calls.append((service, operation, region, params, redact(response)))
 
     def call(self, service: str, operation: str, region: str | None = None, *, absent=(), **kwargs):
         """The response, or None if the call failed. Error codes in `absent`
         mean "not configured": they return {} and aren't recorded."""
         try:
-            return getattr(self.client(service, region), operation)(**kwargs)
+            response = getattr(self.client(service, region), operation)(**kwargs)
+            self._record(service, operation, region, kwargs, response)
+            return response
         except Exception as exc:  # botocore raises many types; all mean "no answer"
             code = getattr(exc, "response", {}).get("Error", {}).get("Code") or type(exc).__name__
             if code in absent:
@@ -55,8 +72,12 @@ class Context:
         try:
             client = self.client(service, region)
             if client.can_paginate(operation):
-                return [item for page in client.get_paginator(operation).paginate(**kwargs) for item in page.get(key, [])]
-            return list(getattr(client, operation)(**kwargs).get(key, []))
+                found = [item for page in client.get_paginator(operation).paginate(**kwargs)
+                         for item in page.get(key, [])]
+            else:
+                found = list(getattr(client, operation)(**kwargs).get(key, []))
+            self._record(service, operation, region, kwargs, {key: found})
+            return found
         except Exception as exc:
             code = getattr(exc, "response", {}).get("Error", {}).get("Code") or type(exc).__name__
             self.skip(f"{service}:{operation}", region, code)
@@ -83,18 +104,22 @@ class Context:
                             lambda: self.items(service, operation, key, region, **kwargs)) or []
 
     def skip(self, what: str, region: str | None, why: str) -> None:
-        self.failures += 1
-        note = f"{what} ({region or 'global'}): {why}"
-        if note not in self.not_checked:
-            self.not_checked.append(note)
+        with self._lock:
+            self.failures += 1
+            note = f"{what} ({region or 'global'}): {why}"
+            if note not in self.not_checked:
+                self.not_checked.append(note)
 
     def add(self, check: str, severity: str, title: str, description: str, recommendation: str,
             resource: str, detail: str = "", region: str | None = None) -> None:
-        finding = self.findings.setdefault(
-            check + severity, Finding(check, severity, title, description, recommendation))
         entry = {"resource": resource, "region": region or "global", "detail": detail}
-        if entry not in finding.resources:
-            finding.resources.append(entry)
+        with self._lock:
+            finding = self.findings.setdefault(
+                check + severity, Finding(check, severity, title, description, recommendation))
+            if entry not in finding.resources:
+                finding.resources.append(entry)
 
     def sorted_findings(self) -> list[Finding]:
+        for finding in self.findings.values():  # regions run in parallel: keep reports stable
+            finding.resources.sort(key=lambda r: (r["region"], r["resource"], r["detail"]))
         return sorted(self.findings.values(), key=lambda f: (SEVERITIES.index(f.severity), f.check))

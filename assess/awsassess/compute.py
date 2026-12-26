@@ -60,6 +60,12 @@ def vulnerabilities(ctx: Context, region: str, running: int) -> None:
                     "AWS Inspector is off, so servers and images here were not assessed for missing patches.",
                     "Enable AWS Inspector.", "Inspector", f"{running} running instance(s)", region)
         return
+    resources = (status.get("accounts") or [{}])[0].get("resourceState", {})
+    off = sorted(k for k in ("ec2", "ecr", "lambda") if resources.get(k, {}).get("status") == "DISABLED")
+    if off and running:
+        ctx.add("inspector-coverage", "Low", "Vulnerability scanning does not cover every resource type",
+                "AWS Inspector is on, but some resource types are not scanned.", "Turn on the missing scan types.",
+                "Inspector", "not scanned: " + ", ".join(off), region)
     findings = ctx.items("inspector2", "list_findings", "findings", region, filterCriteria={
         "findingStatus": [{"comparison": "EQUALS", "value": "ACTIVE"}],
         "severity": [{"comparison": "EQUALS", "value": "CRITICAL"}, {"comparison": "EQUALS", "value": "HIGH"}],
@@ -110,6 +116,12 @@ def clusters(ctx: Context, region: str) -> None:
             ctx.add("eks-logs", "Low", "Kubernetes control plane logs incomplete",
                     "Some cluster activity is not recorded.", "Enable all log types.", name,
                     "missing: " + ", ".join(missing), region)
+        mode = cluster.get("accessConfig", {}).get("authenticationMode")
+        if mode == "CONFIG_MAP" or cluster.get("deletionProtection") is False:
+            ctx.add("eks-access", "Low", "Kubernetes cluster access and deletion settings",
+                    "Access is managed only in the aws-auth ConfigMap, or the cluster can be deleted by mistake.",
+                    "Move to EKS access entries and enable deletion protection.", name,
+                    f"authentication {mode}, deletion protection {cluster.get('deletionProtection')}", region)
         if not cluster.get("encryptionConfig"):
             ctx.add("eks-secrets", "Low", "Kubernetes secrets without a customer KMS key",
                     "Envelope encryption with your own key is not configured.", "Configure secrets encryption.",

@@ -7,3 +7,5 @@ __pycache__/
 *report*.docx
 !awsassess/*.j2
 cis_aws_*_report_*
+aws-report*
+engagement.json
