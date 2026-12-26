@@ -1,0 +1,76 @@
+"""Shared pieces of the AWS assessment: API access, findings, severity.
+
+Only list, describe and get calls are made. A call that fails is recorded, so a
+missing permission shows up as "not checked" and never as a clean result.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+
+SEVERITIES = ("Critical", "High", "Medium", "Low")
+
+
+@dataclass
+class Finding:
+    check: str
+    severity: str
+    title: str
+    description: str
+    recommendation: str
+    resources: list[dict] = field(default_factory=list)
+
+
+class Context:
+    def __init__(self, session):
+        self.session = session
+        self.findings: dict[str, Finding] = {}
+        self.not_checked: list[str] = []
+        self.account = ""
+        self._clients: dict = {}
+
+    def client(self, service: str, region: str | None = None):
+        key = (service, region)
+        if key not in self._clients:
+            self._clients[key] = self.session.client(service, region_name=region)
+        return self._clients[key]
+
+    def call(self, service: str, operation: str, region: str | None = None, *, absent=(), **kwargs):
+        """The response, or None if the call failed. Error codes in `absent`
+        mean "not configured": they return {} and aren't recorded."""
+        try:
+            return getattr(self.client(service, region), operation)(**kwargs)
+        except Exception as exc:  # botocore raises many types; all mean "no answer"
+            code = getattr(exc, "response", {}).get("Error", {}).get("Code") or type(exc).__name__
+            if code in absent:
+                return {}
+            self.skip(f"{service}:{operation}", region, code)
+            return None
+
+    def items(self, service: str, operation: str, key: str, region: str | None = None, **kwargs):
+        """All items under `key` across pages, or None if the listing failed."""
+        try:
+            client = self.client(service, region)
+            if client.can_paginate(operation):
+                return [item for page in client.get_paginator(operation).paginate(**kwargs) for item in page.get(key, [])]
+            return list(getattr(client, operation)(**kwargs).get(key, []))
+        except Exception as exc:
+            code = getattr(exc, "response", {}).get("Error", {}).get("Code") or type(exc).__name__
+            self.skip(f"{service}:{operation}", region, code)
+            return None
+
+    def skip(self, what: str, region: str | None, why: str) -> None:
+        note = f"{what} ({region or 'global'}): {why}"
+        if note not in self.not_checked:
+            self.not_checked.append(note)
+
+    def add(self, check: str, severity: str, title: str, description: str, recommendation: str,
+            resource: str, detail: str = "", region: str | None = None) -> None:
+        finding = self.findings.setdefault(
+            check + severity, Finding(check, severity, title, description, recommendation))
+        entry = {"resource": resource, "region": region or "global", "detail": detail}
+        if entry not in finding.resources:
+            finding.resources.append(entry)
+
+    def sorted_findings(self) -> list[Finding]:
+        return sorted(self.findings.values(), key=lambda f: (SEVERITIES.index(f.severity), f.check))

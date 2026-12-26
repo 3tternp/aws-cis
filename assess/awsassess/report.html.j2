@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>AWS security assessment {{ account }}</title>
+<style>
+body{font-family:system-ui,sans-serif;max-width:960px;margin:32px auto;padding:0 16px;color:#1c2333}
+h2{border-top:1px solid #dde;padding-top:20px;font-size:18px}
+table{border-collapse:collapse;width:100%;font-size:13px}td,th{border:1px solid #dde;padding:4px 8px;text-align:left;word-break:break-word}
+.sev{display:inline-block;padding:1px 8px;border-radius:4px;color:#fff;font-size:12px}
+.Critical{background:#b00020}.High{background:#e53935}.Medium{background:#d98c00}.Low{background:#4c8c2b}
+</style></head><body>
+<h1>AWS security assessment</h1>
+<p>Account <strong>{{ account }}</strong>, {{ regions|length }} region(s), {{ generated }}<br>Run as {{ identity }}</p>
+<p>{{ scope }}</p>
+<p>{% for severity, count in counts.items() %}<span class="sev {{ severity }}">{{ severity }}: {{ count }}</span> {% endfor %}</p>
+{% for f in findings %}
+<h2>AWS-{{ "%03d"|format(loop.index) }} <span class="sev {{ f.severity }}">{{ f.severity }}</span> {{ f.title }}</h2>
+<p>{{ f.description }}</p><p><strong>Recommendation:</strong> {{ f.recommendation }}</p>
+<table><tr><th>Resource</th><th>Region</th><th>Detail</th></tr>
+{% for r in f.resources[:shown] %}<tr><td>{{ r.resource }}</td><td>{{ r.region }}</td><td>{{ r.detail }}</td></tr>
+{% endfor %}</table>
+{% if f.resources|length > shown %}<p>{{ f.resources|length - shown }} more are listed in the JSON report.</p>{% endif %}
+{% endfor %}
+<h2>Not checked</h2>
+{% if not_checked %}<p>These could not be checked, so their absence above means nothing.</p>
+<ul>{% for note in not_checked %}<li>{{ note }}</li>{% endfor %}</ul>
+{% else %}<p>Every check in this tool ran. That is not every possible check.</p>{% endif %}
+</body></html>
