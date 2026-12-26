@@ -74,7 +74,7 @@ make is the IAM credential report.
 
 ## 📄 The formal report
 
-`./assess.sh` writes `aws-report-report.docx`: cover, document control, executive summary, risk chart,
+`./assess.sh` writes `aws-report-formal.docx`: cover, document control, executive summary, risk chart,
 findings table, one section per finding (rating, affected resources, impact, recommendation,
 **proof of concept**), conclusion, disclaimers, items not checked and failed CIS recommendations.
 

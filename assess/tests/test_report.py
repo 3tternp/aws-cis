@@ -51,7 +51,7 @@ def test_full_run_writes_the_formal_report(monkeypatch, tmp_path):
     info.write_text(json.dumps({"client": "Acme", "author": "A. Person"}))
     out = tmp_path / "aws.html"
     assert main(["--full", "--engagement", str(info), "--out", str(out), "--region", "us-east-1"]) == 1
-    report = tmp_path / "aws-report.docx"
+    report = tmp_path / "aws-formal.docx"
     text, document = words(report)
     assert "Acme AWS Vulnerability Assessment" in text and "A. Person" in text
     assert "@@" not in text and "Issue: example" not in text
@@ -110,3 +110,17 @@ def test_proof_is_cut_to_what_the_check_looks_at():
     shown = evidence.proof(ports, "sg-admin", "sg-1 (web)", "r")[1]
     assert "0.0.0.0/0" in shown and "22" in shown and "OwnerId" not in shown
     assert "bots" in evidence.proof(calls, "waf-count", "lb", "r")[1]
+
+
+def test_long_responses_are_cut_to_the_telling_part():
+    filler = [{"Effect": "Allow", "Action": f"s3:Get{n}", "Resource": "*"} for n in range(60)]
+    calls = [("iam", "get_role_policy", None, {"RoleName": "r", "PolicyName": "p"}, {"RoleName": "r", "PolicyDocument": {
+        "Statement": filler + [{"Effect": "Allow", "Action": "iam:PassRole", "Resource": "*"}]}}),
+             ("wafv2", "get_web_acl_for_resource", "r", {"ResourceArn": "arn:x:loadbalancer/app/lb/1"}, {"WebACL": {
+                 "Rules": [{"Name": f"allow{n}", "Action": {"Allow": {}}} for n in range(60)],
+                 "PreProcessFirewallManagerRuleGroups": [{"Name": "bots", "OverrideAction": {"Count": {}}}]}}),
+             ("cloudfront", "get_distribution_config", None, {"Id": "E1"}, {"DistributionConfig": {
+                 "Aliases": {"Items": ["www.example.com"]}, "Logging": {"Enabled": False}}})]
+    assert "iam:PassRole" in evidence.proof(calls, "iam-external-passrole", "r", "global")[1]
+    assert "bots" in evidence.proof(calls, "waf-count", "lb", "r")[1]
+    assert '"Enabled": false' in evidence.proof(calls, "cloudfront-logs", "www.example.com", "global")[1]

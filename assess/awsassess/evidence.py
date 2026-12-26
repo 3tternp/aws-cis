@@ -219,6 +219,36 @@ def _credential_rows(response: dict, user: str) -> str | None:
     return None
 
 
+def _focus(check: str, response):
+    """Long responses whose telling part is near the end are cut down to it."""
+    if check == "iam-external-passrole" and "PolicyDocument" in response:
+        document = response["PolicyDocument"]
+        statements = document.get("Statement", []) if isinstance(document, dict) else []
+        statements = statements if isinstance(statements, list) else [statements]
+        passing = [s for s in statements if "PassRole" in json.dumps(s) or '"iam:*"' in json.dumps(s)]
+        if passing:
+            return {**response, "PolicyDocument": {"Statement": passing}}
+    if check == "waf-count" and "WebACL" in response:
+        acl = response["WebACL"]
+        counting = {key: [g for g in value if "Count" in g.get("OverrideAction", {})]
+                    for key, value in acl.items() if key.endswith(("Rules", "RuleGroups"))}
+        return {"WebACL": {"Name": acl.get("Name"),
+                           **{key: [{"Name": g["Name"], "OverrideAction": g["OverrideAction"]} for g in value]
+                              for key, value in counting.items() if value}}}
+    return response
+
+
+def _logging_of(calls: list, name: str) -> tuple[str, str] | None:
+    """The logging setting of the distribution that answers to `name`."""
+    for service, operation, at, params, response in calls:
+        config = response.get("DistributionConfig", {})
+        names = config.get("Aliases", {}).get("Items", [])
+        if operation == "get_distribution_config" and (name in names or params.get("Id") == name):
+            shown = {"Aliases": names, "Logging": config.get("Logging")}
+            return command(service, operation, at, params), _show({"DistributionConfig": shown})
+    return None
+
+
 def _named(params: dict, needle: str) -> bool:
     return any(isinstance(v, str) and (v == needle or v.endswith(("/" + needle, ":" + needle))
                                        or f"/{needle}/" in v) for v in params.values())
@@ -247,12 +277,17 @@ def proof(calls: list, check: str, resource: str, region: str, detail: str = "")
     where = None if region == "global" else region
     if check == "rds-tls":
         return _tls_setting(calls, needle, where)
+    if check == "cloudfront-logs":
+        found = _logging_of(calls, needle)
+        if found:
+            return found
     for source in SOURCES.get(check, ()):
         matching = [c for c in calls if (c[0], c[1]) == source and (where is None or c[2] in (where, None))]
         keys = set(_FIELDS.get(source, "").split())
         # calls made for this resource come first: their whole answer is the proof
         for service, operation, at, params, response in matching:
             if _named(params, needle):
+                response = _focus(check, response)
                 return command(service, operation, at, params), _show(_prune(response, keys) or response
                                                                       if keys else response)
         for service, operation, at, params, response in matching:

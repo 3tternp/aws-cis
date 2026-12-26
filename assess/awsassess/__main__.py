@@ -63,7 +63,7 @@ def _run_assessment(session, args) -> int:
     paths += extra_paths
     if args.full or args.template or args.engagement:
         data = json.loads(paths[1].read_text(encoding="utf-8"))
-        paths += (wordreport.write(data, out.with_name(out.stem + "-report.docx"), info, benchmark, args.template),)
+        paths += (wordreport.write(data, out.with_name(out.stem + "-formal.docx"), info, benchmark, args.template),)
     counts = {s: sum(f.severity == s for f in result["findings"]) for s in SEVERITIES}
     print(f"\nAccount {result['account']}: " + ", ".join(f"{k}={v}" for k, v in counts.items()))
     print("Reports: " + ", ".join(str(p) for p in paths))
