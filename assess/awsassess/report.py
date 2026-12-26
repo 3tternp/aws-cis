@@ -33,7 +33,7 @@ def _clean(value):
 
 
 def write(result: dict, html_path: Path) -> tuple[Path, Path, Path]:
-    html_path = Path(html_path)
+    html_path = Path(html_path).with_suffix(".html")  # --out x.json must not be overwritten
     html_path.parent.mkdir(parents=True, exist_ok=True)
     data = {**result, "findings": [dataclasses.asdict(f) for f in result["findings"]],
             "counts": _counts(result), "scope": SCOPE}

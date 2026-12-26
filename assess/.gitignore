@@ -6,3 +6,4 @@ __pycache__/
 *report*.json
 *report*.docx
 !awsassess/*.j2
+cis_aws_*_report_*

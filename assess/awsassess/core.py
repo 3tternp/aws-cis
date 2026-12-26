@@ -27,7 +27,10 @@ class Context:
         self.findings: dict[str, Finding] = {}
         self.not_checked: list[str] = []
         self.account = ""
+        self.failures = 0
+        self.regions: list[str] = []
         self._clients: dict = {}
+        self._cache: dict = {}
 
     def client(self, service: str, region: str | None = None):
         key = (service, region)
@@ -59,7 +62,28 @@ class Context:
             self.skip(f"{service}:{operation}", region, code)
             return None
 
+    def _cached(self, key, fetch):
+        if key not in self._cache:
+            before = self.failures
+            value = fetch()
+            self._cache[key] = (value, self.failures > before)
+        value, failed = self._cache[key]
+        if failed:  # a repeat of a failed call still counts against whoever asked
+            self.failures += 1
+        return value
+
+    def get(self, service: str, operation: str, region: str | None = None, *, absent=(), **kwargs):
+        """`call`, made once per run."""
+        return self._cached(("get", service, operation, region, repr(sorted(kwargs.items()))),
+                            lambda: self.call(service, operation, region, absent=absent, **kwargs))
+
+    def list(self, service: str, operation: str, key: str, region: str | None = None, **kwargs):
+        """All items as `items` gives them, fetched once per run; [] if the listing failed."""
+        return self._cached(("list", service, operation, region, repr(sorted(kwargs.items()))),
+                            lambda: self.items(service, operation, key, region, **kwargs)) or []
+
     def skip(self, what: str, region: str | None, why: str) -> None:
+        self.failures += 1
         note = f"{what} ({region or 'global'}): {why}"
         if note not in self.not_checked:
             self.not_checked.append(note)

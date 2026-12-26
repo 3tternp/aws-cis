@@ -1,0 +1,18 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>{{ benchmark }} {{ account }}</title>
+<style>
+body{font-family:system-ui,sans-serif;max-width:1100px;margin:32px auto;padding:0 16px;color:#1c2333}
+table{border-collapse:collapse;width:100%;font-size:13px}td,th{border:1px solid #dde;padding:6px 8px;text-align:left;vertical-align:top;word-break:break-word}
+.s{display:inline-block;padding:1px 8px;border-radius:4px;color:#fff;font-size:12px}
+.FAIL{background:#b00020}.ERROR{background:#6a3fb5}.MANUAL{background:#9a6400}.PASS{background:#2e7d32}.NA{background:#666}
+</style></head><body>
+<h1>{{ benchmark }}</h1>
+<p>Account <strong>{{ account }}</strong>, {{ regions|length }} region(s), level {{ level }}, {{ generated }}<br>Run as {{ identity }}</p>
+<p>{{ scope }}</p>
+<p>{% for status, count in counts.items() %}<span class="s {{ status }}">{{ status }}: {{ count }}</span> {% endfor %}</p>
+<table><tr><th>ID</th><th>Control</th><th>Risk</th><th>Status</th><th>Detail</th><th>Remediation</th></tr>
+{% for r in results %}<tr><td>{{ r.id }}</td><td>{{ r.title }}</td><td>{{ r.risk }}</td><td><span class="s {{ r.status }}">{{ r.status }}</span></td><td>{{ r.detail }}</td><td>{% if r.status not in ("PASS", "NA") %}{{ r.remediation }}{% endif %}</td></tr>
+{% endfor %}</table>
+<h2>Not checked</h2>
+{% if not_checked %}<ul>{% for note in not_checked %}<li>{{ note }}</li>{% endfor %}</ul>{% else %}<p>No AWS call failed.</p>{% endif %}
+</body></html>

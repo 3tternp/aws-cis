@@ -165,7 +165,7 @@ def test_every_api_call_exists_in_botocore():
     source = io.StringIO()
     for path in Path(assess.__file__).parent.glob("*.py"):
         source.write(path.read_text())
-    calls = re.findall(r'ctx\.(call|items)\(\s*"([\w-]+)",\s*"(\w+)"(?:,\s*"(\w+)")?', source.getvalue())
+    calls = re.findall(r'ctx\.(call|items|get|list)\(\s*"([\w-]+)",\s*"(\w+)"(?:,\s*"(\w+)")?', source.getvalue())
     assert len(calls) > 40
     for kind, service, operation, key in calls:
         model = session.get_service_model(service)
@@ -173,6 +173,6 @@ def test_every_api_call_exists_in_botocore():
                  for n in model.operation_names}
         flat = {n.replace("_", ""): v for n, v in names.items()}
         assert operation.replace("_", "") in flat, f"{service}.{operation}"
-        if kind == "items":
+        if kind in ("items", "list"):
             shape = model.operation_model(flat[operation.replace("_", "")]).output_shape
             assert key in shape.members, f"{service}.{operation} has no {key}"

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from datetime import datetime, timezone
 
-from awsassess import compute, data, iam, monitoring
+from awsassess import compute, data, iam, monitoring, services
 from awsassess.core import Context
 
 
@@ -12,7 +12,8 @@ class AwsError(RuntimeError):
     pass
 
 
-def run(session, regions: list[str] | None = None, on_progress=lambda message: None) -> dict:
+def connect(session, regions: list[str] | None = None) -> tuple[Context, str]:
+    """Signs in and settles which regions to check."""
     ctx = Context(session)
     try:
         identity = ctx.client("sts").get_caller_identity()
@@ -25,6 +26,13 @@ def run(session, regions: list[str] | None = None, on_progress=lambda message: N
         if listed is None:
             raise AwsError("Could not list regions; give them with --region.")
         regions = sorted(r["RegionName"] for r in listed["Regions"])
+    ctx.regions = list(regions)
+    return ctx, identity.get("Arn", "")
+
+
+def run(session, regions: list[str] | None = None, on_progress=lambda message: None) -> dict:
+    ctx, identity_arn = connect(session, regions)
+    regions = ctx.regions
 
     def guarded(check, *args):
         try:
@@ -45,14 +53,14 @@ def run(session, regions: list[str] | None = None, on_progress=lambda message: N
         databases = ctx.items("rds", "describe_db_instances", "DBInstances", region)
         for check in (compute.network, compute.clusters, compute.functions, compute.registries,
                       data.disks, data.databases, data.caches, monitoring.load_balancers,
-                      monitoring.account_settings):
+                      monitoring.account_settings, services.policies, services.stores):
             guarded(check, region)
         guarded(compute.vulnerabilities, region, running)
         guarded(monitoring.threats, region, bool(running or functions or databases))
 
     return {
         "account": ctx.account,
-        "identity": identity.get("Arn", ""),
+        "identity": identity_arn,
         "regions": regions,
         "generated": datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M UTC"),
         "findings": ctx.sorted_findings(),
