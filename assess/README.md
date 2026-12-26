@@ -18,6 +18,9 @@ python -m pytest tests                             # needs pytest; no AWS accoun
 | `cis/` | ✅ Benchmark controls |
 | `evidence.py` | 📸 Proof of concept and secret redaction |
 | `impacts.py` | 💥 Impact text for each check |
+| `active.py`, `inside.py`, `patching.py` | 🔬 Opt-in testing, container checks, Patch Manager |
+| `engine.py`, `review.py`, `protect.py` | ⚙️ One run, review decisions, encryption |
+| `gui/` | 🖥️ Local web interface |
 | `report.py`, `wordreport.py` | 📄 Reports |
 
 A new check needs an `ctx.add(...)` call, an entry in `impacts.py` and its source call in `evidence.py`;

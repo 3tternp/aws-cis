@@ -41,6 +41,7 @@ class Context:
         self.calls: list[tuple] = []  # (service, operation, region, parameters, redacted response)
         self._lock = threading.RLock()
         self.record = True  # the CIS run needs no evidence
+        self.logs: "Context | None" = None  # sign-in for a central logging account
 
     def client(self, service: str, region: str | None = None):
         key = (service, region)
@@ -111,13 +112,15 @@ class Context:
                 self.not_checked.append(note)
 
     def add(self, check: str, severity: str, title: str, description: str, recommendation: str,
-            resource: str, detail: str = "", region: str | None = None) -> None:
+            resource: str, detail: str = "", region: str | None = None, proof: dict | None = None) -> None:
         entry = {"resource": resource, "region": region or "global", "detail": detail}
         with self._lock:
             finding = self.findings.setdefault(
                 check + severity, Finding(check, severity, title, description, recommendation))
             if entry not in finding.resources:
                 finding.resources.append(entry)
+            if proof and len(finding.proof) < 3 and proof not in finding.proof:
+                finding.proof.append(proof)
 
     def sorted_findings(self) -> list[Finding]:
         for finding in self.findings.values():  # regions run in parallel: keep reports stable

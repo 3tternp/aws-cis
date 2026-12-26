@@ -83,7 +83,10 @@ def test_every_check_has_impact_text_and_evidence_source():
     assert len(checks) > 50
     assert checks <= set(IMPACT), checks - set(IMPACT)
     # the engine check takes its id as the first argument too
-    assert checks <= set(evidence.SOURCES), checks - set(evidence.SOURCES)
+    # active and in-container checks record their own evidence
+    own = ("active-", "ecs-", "k8s-", "image-")
+    listed = {c for c in checks if not c.startswith(own)}
+    assert listed <= set(evidence.SOURCES), listed - set(evidence.SOURCES)
 
 
 def test_proof_is_cut_to_what_the_check_looks_at():

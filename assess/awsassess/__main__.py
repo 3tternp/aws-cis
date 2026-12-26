@@ -5,15 +5,14 @@ from __future__ import annotations
 import argparse
 import getpass
 import json
+import os
 import sys
-from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime
 from pathlib import Path
 
 from awsassess import __version__
-from awsassess import cis, report
-from awsassess.assess import AwsError, run
-from awsassess.core import SEVERITIES
+from awsassess import cis
+from awsassess.assess import AwsError
 
 
 def _session(args):
@@ -31,9 +30,17 @@ def _session(args):
 def _run_cis(session, args) -> int:
     from awsassess.cis import report as cis_report
 
-    result = cis.run(session, args.regions, args.level, on_progress=print)
+    from awsassess import engine, protect, review
+
+    options = engine.Options(logging_profile=args.logging_profile or "", logging_role=args.logging_role or "")
+    options.check()
+    result = cis.run(session, args.regions, args.level, on_progress=print,
+                     log_session=engine.logging_session(session, options))
+    if args.attest:
+        result = review.attest(result, _read_json(args.attest))
     out = args.out or Path(f"cis_aws_{cis.VERSION}_report_{datetime.now():%Y%m%d_%H%M%S}.html")
     paths = cis_report.write(result, out)
+    protect.restrict(paths)
     counts = cis_report.counts(result)
     print(f"\nAccount {result['account']}: " + ", ".join(f"{k}={v}" for k, v in counts.items()))
     print("Reports: " + ", ".join(str(p) for p in paths))
@@ -42,29 +49,40 @@ def _run_cis(session, args) -> int:
     return 2 if counts["ERROR"] else 0
 
 
-def _run_assessment(session, args) -> int:
-    from awsassess import wordreport
+def _read_json(path: Path | None) -> dict:
+    return json.loads(path.read_text(encoding="utf-8")) if path else {}
 
-    info = wordreport.engagement(args.engagement)  # fail before the long run if the file is wrong
+
+def _run_assessment(session, args) -> int:
+    from awsassess import engine, protect, wordreport
+
+    # fail before the long run if any input is wrong
+    info = wordreport.engagement(args.engagement)
     if args.template and not args.template.is_file():
         raise ValueError(f"template not found: {args.template}")
-    out = args.out or Path("aws-report.html")
-    benchmark, extra_paths = None, ()
-    with ThreadPoolExecutor(max_workers=1) as background:  # both runs only read, so they can overlap
-        review = background.submit(cis.run, session, args.regions, args.level) if args.full else None
-        result = run(session, args.regions, on_progress=print)
-        paths = report.write(result, out)
-        if review:
-            from awsassess.cis import report as cis_report
+    from awsassess import review
 
-            print("Waiting for the CIS checks ...")
-            benchmark = review.result()
-            extra_paths = cis_report.write(benchmark, out.with_name(out.stem + "-cis.html"))
-    paths += extra_paths
-    if args.full or args.template or args.engagement:
-        data = json.loads(paths[1].read_text(encoding="utf-8"))
-        paths += (wordreport.write(data, out.with_name(out.stem + "-formal.docx"), info, benchmark, args.template),)
-    counts = {s: sum(f.severity == s for f in result["findings"]) for s in SEVERITIES}
+    edits, attestations = _read_json(args.review), _read_json(args.attest)
+    review.validate(edits, attestations)
+    options = engine.Options(regions=args.regions, level=args.level, benchmark=args.full, active=args.active,
+                             authorised_by=args.authorised_by or "", inside=args.inside,
+                             logging_profile=args.logging_profile or "", logging_role=args.logging_role or "")
+    options.check()
+    password = ""
+    if args.encrypt:
+        password = os.environ.get("AWSASSESS_ZIP_PASSWORD") or getpass.getpass("Password for the report archive: ")
+        if len(password) < protect.MIN_PASSWORD:
+            raise ValueError(f"the archive password needs at least {protect.MIN_PASSWORD} characters")
+
+    result, benchmark = engine.collect(session, options, on_progress=print)
+    out = args.out or Path("aws-report.html")
+    paths = engine.write(result, benchmark, out, info=info, template=args.template, edits=edits,
+                         attestations=attestations,
+                         formal=bool(args.full or args.template or args.engagement))
+    protect.restrict(paths)
+    if password:
+        paths = [protect.encrypt(paths, out.with_name(out.stem + "-reports.zip"), password)]
+    counts = result["counts"]
     print(f"\nAccount {result['account']}: " + ", ".join(f"{k}={v}" for k, v in counts.items()))
     print("Reports: " + ", ".join(str(p) for p in paths))
     if result["not_checked"]:
@@ -84,6 +102,16 @@ def main(argv: list[str] | None = None) -> int:
                         help="assessment and CIS review, with a formal Word report including proof of concept")
     parser.add_argument("--template", type=Path, help="your own .docx report layout for the formal report")
     parser.add_argument("--engagement", type=Path, help="JSON file with the client and assessor names")
+    parser.add_argument("--active", action="store_true",
+                        help="also test the account's public addresses (ports, web); needs --authorised-by")
+    parser.add_argument("--authorised-by", help="who authorised active testing (name or ticket)")
+    parser.add_argument("--inside", action="store_true", help="also look inside ECS, EKS and running images")
+    logs = parser.add_mutually_exclusive_group()
+    logs.add_argument("--logging-profile", help="profile for the account that holds the CloudTrail log group")
+    logs.add_argument("--logging-role", help="role to assume in that account")
+    parser.add_argument("--attest", type=Path, help="JSON evidence for CIS controls a person has checked")
+    parser.add_argument("--review", type=Path, help="JSON changes to findings, applied before the reports")
+    parser.add_argument("--encrypt", action="store_true", help="put the reports in a password-protected zip")
     who = parser.add_mutually_exclusive_group()
     who.add_argument("--profile", help="AWS CLI profile (default: the standard AWS credential chain)")
     who.add_argument("--prompt", action="store_true", help="type the access keys when asked")
@@ -92,6 +120,10 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
     if args.cis and (args.full or args.template or args.engagement):
         parser.error("--cis runs the benchmark alone; use --full for both with one report")
+    if args.attest and not (args.cis or args.full):
+        parser.error("--attest needs --cis or --full")
+    if args.cis and (args.active or args.inside or args.review or args.encrypt):
+        parser.error("--active, --inside, --review and --encrypt belong to the assessment")
     try:
         return (_run_cis if args.cis else _run_assessment)(_session(args), args)
     except AwsError as exc:

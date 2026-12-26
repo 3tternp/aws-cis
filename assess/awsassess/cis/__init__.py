@@ -65,12 +65,18 @@ def _order(item: Control) -> list[int]:
     return [int(part) for part in item.id.split(".")]
 
 
-def run(session, regions: list[str] | None = None, level: int = 2, on_progress=lambda message: None) -> dict:
+def run(session, regions: list[str] | None = None, level: int = 2, on_progress=lambda message: None,
+        log_session=None) -> dict:
     from awsassess.assess import connect
+    from awsassess.core import Context
     from awsassess.cis import bedrock, identity, monitoring, network, storage  # noqa  (registers controls)
 
     ctx, identity_arn = connect(session, regions)
     ctx.record = False
+    if log_session is not None:  # the account that holds the CloudTrail log group
+        ctx.logs = Context(log_session)
+        ctx.logs.record = False
+        ctx.logs.account = ctx.logs.client("sts").get_caller_identity()["Account"]
     results = []
     for item in sorted(CONTROLS, key=_order):
         if item.level > level:

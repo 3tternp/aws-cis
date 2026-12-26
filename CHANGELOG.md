@@ -1,5 +1,22 @@
 # 📝 Changelog
 
+## 4.0.0 - 2026-12-26
+
+### ✨ Added
+- 🖥️ Local web interface (`gui.sh`, `gui.ps1`): set up, run, review and download.
+- 📡 Opt-in active testing of the account's public addresses (`--active --authorised-by`).
+- 📦 Opt-in checks inside ECS and EKS, and Trivy scans of running images (`--inside`).
+- 🩹 Patch Manager results, and servers whose patch level is unknown.
+- 📜 CIS 5.1 to 5.15 in a central logging account (`--logging-profile`, `--logging-role`).
+- ✍️ Attestations for controls a person verified (`--attest`).
+- 📝 Review step: edit wording and ratings, exclude findings with a reason (`--review`).
+- 🧠 Client environment and data in the impact of serious findings.
+- 🔐 Encrypted report archive (`--encrypt`); report files are owner-only.
+
+### ⚡ Changed
+- Reports state what was tested and what was not, according to the run.
+- pyzipper is now required.
+
 ## 3.0.0 - 2026-12-26
 
 ### ✨ Added

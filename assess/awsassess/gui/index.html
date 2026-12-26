@@ -1,0 +1,105 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AWS assessment</title>
+<link rel="stylesheet" href="/style.css">
+</head>
+<body>
+<header>
+  <h1>🛡️ AWS assessment</h1>
+  <nav>
+    <button data-tab="setup" class="on">1 · Set up</button>
+    <button data-tab="run">2 · Run</button>
+    <button data-tab="review">3 · Review</button>
+    <button data-tab="report">4 · Report</button>
+  </nav>
+  <span id="version"></span>
+</header>
+<div id="error" role="alert" hidden></div>
+
+<main>
+<section id="setup">
+  <form id="run-form">
+    <fieldset>
+      <legend>🔑 Sign in</legend>
+      <label class="inline"><input type="radio" name="mode" value="profile" checked> Profile or standard chain</label>
+      <label class="inline"><input type="radio" name="mode" value="keys"> Access keys</label>
+      <div id="by-profile">
+        <label>Profile <select name="profile"><option value="">(standard chain)</option></select></label>
+      </div>
+      <div id="by-keys" hidden>
+        <label>Access key ID <input name="key" autocomplete="off" spellcheck="false"></label>
+        <label>Secret access key <input name="secret" type="password" autocomplete="off"></label>
+        <label>Session token <input name="token" type="password" autocomplete="off"></label>
+        <p class="hint">Kept in memory for this run only. Never written to disk.</p>
+      </div>
+    </fieldset>
+    <fieldset>
+      <legend>🧭 Scope</legend>
+      <label>Regions <input name="regions" placeholder="all enabled regions, or e.g. us-east-1 eu-west-1"></label>
+      <label class="inline"><input type="checkbox" name="benchmark" checked> CIS v7.0.0 review</label>
+      <label>CIS level <select name="level"><option value="2">1 and 2</option><option value="1">1 only</option></select></label>
+      <label class="inline"><input type="checkbox" name="inside"> 📦 Look inside ECS, EKS and running images</label>
+      <p class="hint" id="trivy"></p>
+    </fieldset>
+    <fieldset>
+      <legend>📡 Active testing</legend>
+      <label class="inline"><input type="checkbox" name="active"> Test public addresses (ports and web pages)</label>
+      <p class="hint">Sends traffic to live systems in this account. No exploits, no passwords tried.</p>
+      <label>Authorised by <input name="authorised_by" placeholder="name or ticket number (required)" disabled></label>
+    </fieldset>
+    <fieldset>
+      <legend>📜 Central logging account (optional)</legend>
+      <label>Profile <select name="logging_profile"><option value="">(none)</option></select></label>
+      <label>or role to assume <input name="logging_role" placeholder="arn:aws:iam::123456789012:role/audit"></label>
+      <p class="hint">Lets CIS 5.1 to 5.15 check alarms where the CloudTrail log group lives.</p>
+    </fieldset>
+    <button class="primary">Start assessment</button>
+  </form>
+</section>
+
+<section id="run" hidden>
+  <h2 id="state">Not started</h2>
+  <pre id="log"></pre>
+</section>
+
+<section id="review" hidden>
+  <p class="hint">Check every finding. Edit the wording for this client, change ratings, or leave one out with a reason.</p>
+  <div id="summary"></div>
+  <div id="findings"></div>
+  <h2 id="cis-heading" hidden>CIS controls to attest</h2>
+  <p class="hint" id="cis-hint" hidden>Record what you verified yourself, for example alerting done in a SIEM. The report says it was attested, not tested.</p>
+  <div id="controls"></div>
+  <details><summary>Not checked</summary><ul id="not-checked"></ul></details>
+</section>
+
+<section id="report" hidden>
+  <form id="report-form">
+    <fieldset>
+      <legend>🏢 Engagement</legend>
+      <label>Client <input name="client"></label>
+      <label>Client contact <input name="client_contact"></label>
+      <label>Assessor company <input name="assessor"></label>
+      <label>Author <input name="author"></label>
+      <label>Reviewer <input name="reviewer"></label>
+      <label>Approver <input name="approver"></label>
+      <label>Finding ID prefix <input name="finding_prefix" placeholder="AWS"></label>
+      <label>Environment <input name="environment" placeholder="e.g. production"></label>
+      <label>Data held there <input name="data_held" placeholder="e.g. customer personal data"></label>
+    </fieldset>
+    <fieldset>
+      <legend>📄 Output</legend>
+      <label>Your Word template (optional) <input type="file" name="template" accept=".docx"></label>
+      <label>🔐 Password for an encrypted zip <input type="password" name="password" autocomplete="new-password"></label>
+      <p class="hint" id="password-hint"></p>
+    </fieldset>
+    <button class="primary">Create report</button>
+  </form>
+  <ul id="files"></ul>
+</section>
+</main>
+<script src="/app.js"></script>
+</body>
+</html>
