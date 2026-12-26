@@ -198,3 +198,10 @@ def test_cis_cli(monkeypatch, tmp_path):
     monkeypatch.setattr(boto3, "Session", lambda **kwargs: CheckedSession(ACCOUNT))
     assert main(["--cis", "--out", str(tmp_path / "c.html")]) == 1
     assert (tmp_path / "c.docx").exists()
+
+
+def test_alarms_are_manual_when_the_log_group_is_in_another_account():
+    trail = {**BUSY[("cloudtrail", "describe_trails")]["trailList"][0],
+             "CloudWatchLogsLogGroupArn": "arn:aws:logs:us-east-1:222222222222:log-group:trail:*"}
+    result = cis.run(CheckedSession({**BUSY, ("cloudtrail", "describe_trails"): {"trailList": [trail]}}))
+    assert {statuses(result)[f"5.{n}"] for n in range(1, 16)} == {"MANUAL"}

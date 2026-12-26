@@ -231,6 +231,24 @@ def alerting(ctx: Context, required: tuple[str, ...]):
     return False
 
 
+def _log_accounts_elsewhere(ctx: Context) -> list[str]:
+    """Other accounts that hold the log groups of the multi-region trails seen here."""
+    found = {t["CloudWatchLogsLogGroupArn"].split(":")[4] for t in _trails(ctx)
+             if t.get("IsMultiRegionTrail") and t.get("CloudWatchLogsLogGroupArn")}
+    return sorted(found - {ctx.account})
+
+
+def _monitored(ctx: Context, required: tuple[str, ...]):
+    elsewhere = _log_accounts_elsewhere(ctx)
+    if elsewhere:  # filters and alarms live with the log group, which can't be read from here
+        return "MANUAL", (f"CloudTrail logs go to account {', '.join(elsewhere)}; "
+                          "check the metric filter and alarm there.")
+    if alerting(ctx, required):
+        return "PASS", "A filter and alarm with a subscriber exist."
+    return "FAIL", ("No matching metric filter with an alarm and subscriber on a multi-region trail that "
+                    "records all management events. Monitoring done in another tool is not visible here.")
+
+
 def _sources(service: str, *events: str) -> tuple[str, ...]:
     return (f"$.eventSource={service}",) + tuple(f"$.eventName={e}" for e in events)
 
@@ -273,9 +291,7 @@ def _alarm_control(id, level, risk, title, required) -> None:
     control(id, level, risk, f"Ensure {title}",
             "Send CloudTrail to CloudWatch Logs, add the metric filter from the benchmark, and alarm on it "
             "to an SNS topic with a confirmed subscriber.")(
-        lambda ctx: ("PASS", "A filter and alarm with a subscriber exist.") if alerting(ctx, required) else
-        ("FAIL", "No matching metric filter with an alarm and subscriber on a multi-region trail. "
-                 "Monitoring done in another tool is not visible here."))
+        lambda ctx: _monitored(ctx, required))
 
 
 for _row in _ALARMS:
