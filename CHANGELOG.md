@@ -1,5 +1,14 @@
 # 📝 Changelog
 
+## Unreleased
+
+### ✨ Added
+- 🔁 Steps to reproduce, fix and confirm for each finding in the Word and HTML reports.
+- 🧾 `…-reproduce.sh`: read-only script the client runs to replicate findings and re-test after a fix.
+
+### 🐛 Fixed
+- Proof commands for services that answer without credentials were not runnable as written.
+
 ## 4.0.0 - 2026-12-26
 
 ### ✨ Added

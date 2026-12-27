@@ -71,6 +71,16 @@ def _write_docx(data: dict, path: Path) -> None:
                 cell.text = text
         if len(finding["resources"]) > _SHOWN:
             document.add_paragraph(f"{len(finding['resources']) - _SHOWN} more are listed in the JSON report.")
+        guide = finding.get("guide")
+        if guide:
+            document.add_heading("Steps to reproduce", 2)
+            for n, step in enumerate(guide["steps"], 1):
+                document.add_paragraph(f"Step {n}. {step}")
+            document.add_heading("How to fix", 2)
+            for step in guide["fix"]:
+                document.add_paragraph(step, style="List Bullet")
+            document.add_heading("Confirm the fix", 2)
+            document.add_paragraph(guide["confirm"])
     if data.get("excluded"):
         document.add_heading("Excluded after review", 1)
         for item in data["excluded"]:

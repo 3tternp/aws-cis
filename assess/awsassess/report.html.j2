@@ -18,6 +18,10 @@ table{border-collapse:collapse;width:100%;font-size:13px}td,th{border:1px solid 
 {% for r in f.resources[:shown] %}<tr><td>{{ r.resource }}</td><td>{{ r.region }}</td><td>{{ r.detail }}</td></tr>
 {% endfor %}</table>
 {% if f.resources|length > shown %}<p>{{ f.resources|length - shown }} more are listed in the JSON report.</p>{% endif %}
+{% if f.guide %}<h3>Steps to reproduce ({{ f.guide.resource }})</h3>
+<ol>{% for s in f.guide.steps %}<li>{{ s }}</li>{% endfor %}</ol>
+<h3>How to fix</h3><ul>{% for s in f.guide.fix %}<li>{{ s }}</li>{% endfor %}</ul>
+<p><strong>Confirm the fix:</strong> {{ f.guide.confirm }}</p>{% endif %}
 {% endfor %}
 {% if excluded %}<h2>Excluded after review</h2>
 <ul>{% for item in excluded %}<li>{{ item.title }} ({{ item.severity }}): {{ item.reason }}</li>{% endfor %}</ul>{% endif %}

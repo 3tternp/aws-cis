@@ -133,6 +133,21 @@ recommendations.
 the response the tool received. Values that look like secrets (environment variable values, passwords,
 user data) are hidden before anything is kept. Review the pictures before you send a report.
 
+### 🔁 Replicate, fix and confirm
+
+Each finding has numbered **steps to reproduce**, **how to fix** and **confirm the fix** in the reports.
+Beside them, `aws-report-reproduce.sh` covers every affected resource, so the client can check for
+themselves and test again after fixing:
+
+```bash
+bash aws-report-reproduce.sh            # every finding
+bash aws-report-reproduce.sh AWS-003    # one finding, e.g. after a fix
+```
+
+It runs read-only commands. Fixes are comments in the script, to be reviewed and run by hand. It needs
+bash (on Windows use WSL or Git Bash, or copy the commands from the report). CIS benchmark results have
+no steps.
+
 ### 🏢 Your names
 
 Copy [`assess/engagement.example.json`](assess/engagement.example.json), fill it in, and pass it with

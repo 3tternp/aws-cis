@@ -147,27 +147,27 @@ def _service_checks(ctx: Context, address: str, port: int, label: str, region: s
     """Whether a data or control service answers without credentials."""
     found = None
     if port == 6379 and _talk(address, port, b"PING\r\n", limit=7).startswith(b"+PONG"):
-        found = ("Redis", "printf 'PING\\r\\n' | nc", "+PONG")
+        found = ("Redis", f"printf 'PING\\r\\n' | nc -w 3 {address} {port}", "+PONG")
     elif port == 11211 and _talk(address, port, b"version\r\n", limit=8).startswith(b"VERSION "):
-        found = ("memcached", "printf 'version\\r\\n' | nc", "VERSION ...")
+        found = ("memcached", f"printf 'version\\r\\n' | nc -w 3 {address} {port}", "VERSION ...")
     elif port == 9200:
         got = http_get(address, port, address) or http_get(address, port, address, tls=True)
         if got and got[0] == 200 and b'"cluster_name"' in got[2]:
-            found = ("OpenSearch or Elasticsearch", "curl http://", 'HTTP 200 with "cluster_name"')
+            found = ("OpenSearch or Elasticsearch", f"curl -m 10 http://{address}:{port}", 'HTTP 200 with "cluster_name"')
     elif port == 2375:
         got = http_get(address, port, address, "/version")
         if got and got[0] == 200 and b'"ApiVersion"' in got[2]:
-            found = ("Docker", "curl http://", 'HTTP 200 with "ApiVersion"')
+            found = ("Docker", f"curl -m 10 http://{address}:{port}/version", 'HTTP 200 with "ApiVersion"')
     elif port == 10250:
         got = http_get(address, port, address, "/pods", tls=True)
         if got and got[0] == 200:
-            found = ("kubelet", "curl -k https://", "HTTP 200")
+            found = ("kubelet", f"curl -m 10 -k https://{address}:{port}/pods", "HTTP 200")
     if found:
         service, command, output = found
         ctx.add("active-no-auth", "Critical", "Service answers without credentials from the internet",
                 "A data or control service accepts requests from anyone.",
                 "Close the port and require authentication.", label, f"{service} on port {port}", region,
-                proof={"command": f"{command} {address}:{port}", "output": output})
+                proof={"command": command, "output": output})
 
 
 def _web_checks(ctx: Context, address: str, port: int, host: str, region: str) -> None:
@@ -228,7 +228,7 @@ def probe(ctx: Context, host: str, label: str, region: str, ports=PORTS) -> list
         ctx.add("active-open-ports", "High", "Sensitive ports are reachable from the internet",
                 "A connection from outside the account succeeded.", "Restrict the security group or remove the public "
                 "address.", label, ", ".join(sensitive), region,
-                proof={"command": f"nc -zv {address} " + " ".join(str(p) for p in found),
+                proof={"command": f"for p in {' '.join(map(str, found))}; do nc -zv -w 3 {address} $p; done",
                        "output": "open: " + ", ".join(map(str, found))})
     for port in found:
         _service_checks(ctx, address, port, label, region)

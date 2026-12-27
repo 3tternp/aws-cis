@@ -521,6 +521,12 @@ def write(result: dict, path: Path, info: dict, cis: dict | None = None, templat
             new += [body.picture(parts["picture"], p) for p in terminal(finding["proof"], title)]
         else:
             new.append(_copy(parts["body"], "No single API response shows this; see the affected resources."))
+        guide = finding.get("guide")
+        if guide:
+            new += label("Steps to Reproduce") + [_copy(parts["body"], f"Worked through for {guide['resource']}:")]
+            new += [_copy(parts["bullet"], f"Step {n}. {s}") for n, s in enumerate(guide["steps"], 1)]
+            new += label("How to Fix") + [_copy(parts["bullet"], s) for s in guide["fix"]]
+            new += label("Confirm the Fix") + [_copy(parts["body"], guide["confirm"])]
         if parts["break"] is not None:
             new.append(_copy(parts["break"]))
         for element in new:

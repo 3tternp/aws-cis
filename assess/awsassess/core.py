@@ -114,6 +114,8 @@ class Context:
     def add(self, check: str, severity: str, title: str, description: str, recommendation: str,
             resource: str, detail: str = "", region: str | None = None, proof: dict | None = None) -> None:
         entry = {"resource": resource, "region": region or "global", "detail": detail}
+        if proof:  # the exact command tried on this resource
+            entry["command"] = proof["command"]
         with self._lock:
             finding = self.findings.setdefault(
                 check + severity, Finding(check, severity, title, description, recommendation))

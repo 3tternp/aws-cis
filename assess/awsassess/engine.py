@@ -8,7 +8,7 @@ from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from pathlib import Path
 
-from awsassess import cis, report, review
+from awsassess import cis, protect, remediation, report, review
 from awsassess.assess import run as assess_run
 
 
@@ -75,8 +75,14 @@ def write(result: dict, benchmark: dict | None, out: Path, *, info: dict | None 
         if benchmark is None:
             raise ValueError("attestations need a CIS run")
         benchmark = review.attest(benchmark, attestations)
+    for finding in result["findings"]:
+        finding["guide"] = remediation.guide(finding, str(result["account"]))
     out = Path(out).with_suffix(".html")
     paths = list(report.write(result, out))
+    script = out.with_name(out.stem + "-reproduce.sh")
+    script.write_text(remediation.script(result, info["finding_prefix"]), encoding="utf-8", newline="\n")
+    protect.restrict([script])
+    paths.append(script)
     if benchmark:
         paths += cis_report.write(benchmark, out.with_name(out.stem + "-cis.html"))
     if formal:

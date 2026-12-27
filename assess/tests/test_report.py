@@ -1,11 +1,13 @@
 """Proof of concept, redaction and the formal Word report."""
 
+import dataclasses
 import json
+import subprocess
 
 import pytest
 from docx import Document
 
-from awsassess import assess, evidence, wordreport
+from awsassess import assess, evidence, remediation, wordreport
 from awsassess.__main__ import main
 
 from test_assess import ACCOUNT, FakeSession
@@ -58,6 +60,8 @@ def test_full_run_writes_the_formal_report(monkeypatch, tmp_path):
     assert "Issue: Role can be assumed from any CI repository" in text and "AWS-001" in text
     assert "need manual verification" in text and "2.10" in text
     assert len(document.inline_shapes) > 10
+    assert "Steps to Reproduce" in text and "How to Fix" in text and "Confirm the Fix" in text
+    assert "THIS_FILE AWS-001" in (tmp_path / "aws-reproduce.sh").read_text()
 
     # the report can itself serve as the template for the next one
     again = wordreport.write(json.loads(out.with_suffix(".json").read_text()), tmp_path / "again.docx",
@@ -127,3 +131,34 @@ def test_long_responses_are_cut_to_the_telling_part():
     assert "iam:PassRole" in evidence.proof(calls, "iam-external-passrole", "r", "global")[1]
     assert "bots" in evidence.proof(calls, "waf-count", "lb", "r")[1]
     assert '"Enabled": false' in evidence.proof(calls, "cloudfront-logs", "www.example.com", "global")[1]
+
+
+def test_every_check_has_replication_steps():
+    import re
+    from pathlib import Path
+
+    source = "".join(p.read_text() for p in Path(assess.__file__).parent.glob("*.py"))
+    checks = set(re.findall(r'ctx\.add\(\s*"([a-z0-9-]+)"', source))
+    assert checks <= set(remediation.GUIDE), checks - set(remediation.GUIDE)
+
+
+def test_names_from_the_account_cannot_become_commands():
+    finding = {"check": "rds-public", "severity": "High", "title": "t\nsecond line",
+               "resources": [{"resource": "a; echo INJECTED\necho INJECTED", "region": "us-east-1",
+                              "detail": "$(echo INJECTED)"}]}
+    text = remediation.script({"account": "1", "generated": "now", "findings": [finding]})
+    assert "--db-instance-identifier ID " in text
+    for line in text.splitlines():
+        # the name may only appear inside a quoted message
+        assert "INJECTED" not in line or line.startswith(("say ", "#")), line
+
+
+def test_the_script_parses(tmp_path):
+    result = assess.run(FakeSession(ACCOUNT))
+    plain = {**result, "findings": [dataclasses.asdict(f) for f in result["findings"]]}
+    path = tmp_path / "r.sh"
+    path.write_text(remediation.script(plain))
+    subprocess.run(["bash", "-n", str(path)], check=True)
+    commands = [c for f in plain["findings"] for case in remediation.cases(f, "1") for c in case["commands"]]
+    reads = ("get-", "list-", "describe-", "generate-credential", "batch-get")
+    assert commands and all(c.split()[2].startswith(reads) for c in commands if c.startswith("aws ")), commands
